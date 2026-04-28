@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AR Email Draft Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- File Parsing Libraries -->
+    <!-- PDF.js for PDF extraction -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <!-- SheetJS for Excel extraction -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- Mammoth for Word extraction -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; color: #1f2937; }
+        .drag-active { border-color: #3b82f6; background-color: #eff6ff; }
+        .file-item { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        /* Custom Scrollbar for textareas */
+        textarea::-webkit-scrollbar { width: 8px; }
+        textarea::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        textarea::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 4px; }
+        textarea::-webkit-scrollbar-thumb:hover { background: #a8a8a8; }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+
+    <div class="max-w-7xl mx-auto space-y-6">
+        <!-- Header -->
+        <header class="bg-white rounded-xl shadow-sm p-6 flex flex-col md:flex-row justify-between items-center border border-gray-100">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-800 flex items-center gap-3">
+                    <img src="https://upload.wikimedia.org/wikipedia/commons/c/cb/Illy_logo.svg" alt="illy Logo" class="h-10 w-10 object-contain rounded-sm" onerror="this.style.display='none'; document.getElementById('fallback-icon').classList.remove('hidden');" />
+                    <i id="fallback-icon" data-lucide="mail" class="w-8 h-8 text-red-600 hidden"></i>
+                    Accounts Receivable Email Generator
+                </h1>
+                <p class="text-sm text-gray-500 mt-1">Upload statements and invoices to automatically draft professional collection emails.</p>
+            </div>
+            <div class="mt-4 md:mt-0">
+                <button onclick="clearAll()" class="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors text-sm font-medium border border-gray-200">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    Clear All
+                </button>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            
+            <!-- Left Column: Inputs -->
+            <div class="space-y-6">
+                <!-- Tone Selection -->
+                <div class="bg-white rounded-xl shadow-sm p-6 border border-gray-100">
+                    <label class="flex items-center gap-2 text-sm font-semibold text-gray-700 mb-2">
+                        <i data-lucide="volume-2" class="w-4 h-4 text-blue-500"></i>
+                        Email Tone
+                    </label>
+                    <select id="toneSelect" class="w-full p-2.5 bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block outline-none">
+                        <option value="Professional and polite">Professional & Polite (Standard)</option>
+                        <option value="Friendly and gentle reminder">Friendly & Gentle Reminder</option>
+                        <option value="Firm and direct">Firm & Direct</option>
+                        <option value="Urgent and strictly formal">Urgent & Formal (Late Stage)</option>
+                    </select>
+                </div>
+
+                <!-- File Upload Zones -->
+                <div class="bg-white rounded-xl shadow-sm p-6 border border-gray-100 space-y-6">
+                    
+                    <!-- Statements Dropzone -->
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <label class="block text-sm font-semibold text-gray-700">Account Statements</label>
+                            <span class="text-xs text-gray-500">PDF, Excel, Word, JPG</span>
+                        </div>
+                        <div id="dropzone-statements" class="relative border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:bg-gray-50 transition-colors"
+                             ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event, 'statements')" onclick="document.getElementById('file-statements').click()">
+                            <i data-lucide="file-spreadsheet" class="w-8 h-8 mx-auto text-gray-400 mb-2"></i>
+                            <p class="text-sm text-gray-600">Click or drag statement documents here</p>
+                            <input type="file" id="file-statements" class="hidden" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg" onchange="handleFileSelect(event, 'statements')">
+                        </div>
+                        <div id="file-list-statements" class="mt-3 space-y-2"></div>
+                    </div>
+
+                    <!-- Invoices Dropzone -->
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <label class="block text-sm font-semibold text-gray-700">Open/Past Due Invoices</label>
+                            <span class="text-xs text-gray-500">PDF, Excel, Word, JPG</span>
+                        </div>
+                        <div id="dropzone-invoices" class="relative border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:bg-gray-50 transition-colors"
+                             ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event, 'invoices')" onclick="document.getElementById('file-invoices').click()">
+                            <i data-lucide="file-text" class="w-8 h-8 mx-auto text-gray-400 mb-2"></i>
+                            <p class="text-sm text-gray-600">Click or drag invoice documents here</p>
+                            <input type="file" id="file-invoices" class="hidden" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg" onchange="handleFileSelect(event, 'invoices')">
+                        </div>
+                        <div id="file-list-invoices" class="mt-3 space-y-2"></div>
+                    </div>
+
+                    <!-- Other Documents Dropzone -->
+                    <div class="border-t border-gray-100 pt-6 mt-2">
+                        <div class="mb-3">
+                            <label class="block text-sm font-semibold text-gray-700">Other Documents</label>
+                            <span class="text-xs text-gray-500">Select the type of document(s) included:</span>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 mb-4">
+                            <label class="flex items-center text-sm text-gray-700 cursor-pointer hover:text-blue-600 transition-colors">
+                                <input type="checkbox" value="Payment Receipt" class="other-doc-chk w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 mr-2">
+                                <i data-lucide="receipt" class="w-4 h-4 mr-1.5 text-gray-500"></i> Payment Receipt
+                            </label>
+                            <label class="flex items-center text-sm text-gray-700 cursor-pointer hover:text-blue-600 transition-colors">
+                                <input type="checkbox" value="Proof of Delivery" class="other-doc-chk w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 mr-2">
+                                <i data-lucide="package-check" class="w-4 h-4 mr-1.5 text-gray-500"></i> Proof of Delivery
+                            </label>
+                            <label class="flex items-center text-sm text-gray-700 cursor-pointer hover:text-blue-600 transition-colors">
+                                <input type="checkbox" value="Correspondence" class="other-doc-chk w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 mr-2">
+                                <i data-lucide="message-circle" class="w-4 h-4 mr-1.5 text-gray-500"></i> Correspondence
+                            </label>
+                            <label class="flex items-center text-sm text-gray-700 cursor-pointer hover:text-blue-600 transition-colors">
+                                <input type="checkbox" value="Record of Payment History" class="other-doc-chk w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 mr-2">
+                                <i data-lucide="history" class="w-4 h-4 mr-1.5 text-gray-500"></i> Payment History
+                            </label>
+                            <label class="flex items-center text-sm text-gray-700 cursor-pointer hover:text-blue-600 transition-colors">
+                                <input type="checkbox" value="Record of Invoicing Emails" class="other-doc-chk w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 mr-2">
+                                <i data-lucide="send" class="w-4 h-4 mr-1.5 text-gray-500"></i> Invoicing Emails
+                            </label>
+                            <label class="flex items-center text-sm text-gray-700 cursor-pointer hover:text-blue-600 transition-colors">
+                                <input type="checkbox" value="Invoices Paid in Full" class="other-doc-chk w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 mr-2">
+                                <i data-lucide="file-check-2" class="w-4 h-4 mr-1.5 text-gray-500"></i> Invoices Paid in Full
+                            </label>
+                            <label class="flex items-center text-sm text-gray-700 cursor-pointer hover:text-blue-600 transition-colors">
+                                <input type="checkbox" value="Credit Notes" class="other-doc-chk w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 mr-2">
+                                <i data-lucide="file-minus" class="w-4 h-4 mr-1.5 text-gray-500"></i> Credit Notes
+                            </label>
+                            <div class="col-span-1 sm:col-span-2">
+                                <label class="flex items-center text-sm text-gray-700 cursor-pointer hover:text-blue-600 transition-colors">
+                                    <input type="checkbox" id="miscDocsChk" value="Misc. Docs" class="other-doc-chk w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 mr-2" onchange="toggleMiscDocInput()">
+                                    <i data-lucide="file-question" class="w-4 h-4 mr-1.5 text-gray-500"></i> Misc. Docs
+                                </label>
+                                <div id="miscDocInputContainer" class="hidden pl-6 mt-3 transition-all duration-300">
+                                    <input type="text" id="miscDocInput" placeholder="Specify document type (e.g., Shipping Claim)..." class="w-full p-2.5 bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block outline-none">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="dropzone-otherDocs" class="relative border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:bg-gray-50 transition-colors"
+                             ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event, 'otherDocs')" onclick="document.getElementById('file-otherDocs').click()">
+                            <i data-lucide="folder-plus" class="w-8 h-8 mx-auto text-gray-400 mb-2"></i>
+                            <p class="text-sm text-gray-600">Click or drag other documents here</p>
+                            <input type="file" id="file-otherDocs" class="hidden" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg" onchange="handleFileSelect(event, 'otherDocs')">
+                        </div>
+                        <div id="file-list-otherDocs" class="mt-3 space-y-2"></div>
+                    </div>
+                </div>
+
+                <!-- Additional Options -->
+                <div class="bg-white rounded-xl shadow-sm p-6 border border-gray-100 space-y-5">
+                    <label class="block text-sm font-semibold text-gray-700 mb-2">Additional Options</label>
+                    
+                    <!-- Invoice Listing Toggle -->
+                    <div class="flex items-center">
+                        <i data-lucide="list-checks" class="w-5 h-5 text-blue-500 mr-2"></i>
+                        <input id="listInvoicesCheckbox" type="checkbox" checked class="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500">
+                        <label for="listInvoicesCheckbox" class="ml-2 text-sm text-gray-700">Include list of individual invoices in email</label>
+                    </div>
+
+                    <div class="border-t border-gray-100"></div>
+
+                    <!-- Orders on Hold Toggle -->
+                    <div>
+                        <div class="flex items-center">
+                            <i data-lucide="package" class="w-5 h-5 text-blue-500 mr-2"></i>
+                            <input id="holdCheckbox" type="checkbox" class="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500" onchange="toggleHoldInput()">
+                            <label for="holdCheckbox" class="ml-2 text-sm text-gray-700">New orders are on hold</label>
+                        </div>
+                        <div id="holdInputContainer" class="hidden pl-9 mt-3 transition-all duration-300">
+                            <label class="block text-xs text-gray-500 mb-1">How many new orders are on hold?</label>
+                            <input type="number" id="holdCount" min="1" placeholder="e.g., 2" class="w-full p-2.5 bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block outline-none">
+                        </div>
+                    </div>
+
+                    <div class="border-t border-gray-100"></div>
+
+                    <!-- Optional Custom Instructions -->
+                    <div>
+                        <label class="flex items-center text-sm text-gray-700 mb-2">
+                            <i data-lucide="message-square-plus" class="w-5 h-5 text-blue-500 mr-2"></i>
+                            Optional Instructions
+                        </label>
+                        <div class="pl-7">
+                            <textarea id="customInstructions" rows="3" class="w-full p-2.5 bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block outline-none resize-none" placeholder="Give the AI directions (e.g., 'Offer a 3-month payment plan' or 'Thank them for calling us yesterday')"></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Generate Button -->
+                <button id="generateBtn" onclick="generateEmail()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-xl shadow-md transition-all flex justify-center items-center gap-2">
+                    <i data-lucide="sparkles" class="w-5 h-5"></i>
+                    <span>Generate Email Draft</span>
+                </button>
+                
+                <div id="statusMessage" class="text-sm text-center font-medium h-5"></div>
+            </div>
+
+            <!-- Right Column: Previews -->
+            <div class="space-y-6 flex flex-col">
+                <!-- Subject Line -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col shrink-0">
+                    <div class="bg-gray-50 border-b border-gray-100 px-4 py-3 flex justify-between items-center">
+                        <h3 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                            <i data-lucide="type" class="w-4 h-4 text-gray-500"></i> Subject Line
+                        </h3>
+                        <button onclick="copyContent('subjectInput', 'subjectCopyBtn')" id="subjectCopyBtn" class="text-xs flex items-center gap-1 text-blue-600 hover:text-blue-800 font-medium">
+                            <i data-lucide="copy" class="w-3 h-3"></i> Copy
+                        </button>
+                    </div>
+                    <div class="p-4">
+                        <input type="text" id="subjectInput" class="w-full text-sm text-gray-800 outline-none placeholder-gray-400 bg-transparent" placeholder="Subject line will appear here..." readonly>
+                    </div>
+                </div>
+
+                <!-- Email Body -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col flex-grow min-h-[700px]">
+                    <div class="bg-gray-50 border-b border-gray-100 px-4 py-3 flex flex-wrap gap-3 justify-between items-center">
+                        <h3 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                            <i data-lucide="align-left" class="w-4 h-4 text-gray-500"></i> Email Draft
+                        </h3>
+                        <div class="flex gap-2">
+                            <button onclick="copyContent('bodyOnly', 'copyNoSigBtn')" id="copyNoSigBtn" class="text-xs flex items-center gap-1 bg-white border border-gray-300 px-2 py-1 rounded text-gray-700 hover:bg-gray-50 font-medium">
+                                <i data-lucide="copy" class="w-3 h-3"></i> Copy w/o Signature
+                            </button>
+                            <button onclick="copyContent('full', 'copyFullBtn')" id="copyFullBtn" class="text-xs flex items-center gap-1 bg-blue-50 border border-blue-200 px-2 py-1 rounded text-blue-700 hover:bg-blue-100 font-medium">
+                                <i data-lucide="copy-check" class="w-3 h-3"></i> Copy Full Email
+                            </button>
+                        </div>
+                    </div>
+                    <div class="p-4 flex-grow flex flex-col gap-2">
+                        <label class="text-[10px] uppercase font-bold text-gray-400 tracking-wider">Message Body</label>
+                        <textarea id="bodyInput" class="w-full flex-grow min-h-[500px] text-sm text-gray-800 outline-none resize-none placeholder-gray-400 bg-transparent leading-relaxed" placeholder="The main email body will appear here. You can edit this text before copying." readonly></textarea>
+                        
+                        <div class="border-t border-dashed border-gray-200 my-2"></div>
+                        
+                        <label class="text-[10px] uppercase font-bold text-gray-400 tracking-wider">Signature Block</label>
+                        <textarea id="signatureInput" class="w-full h-24 shrink-0 text-sm text-gray-600 outline-none resize-none placeholder-gray-300 bg-transparent leading-relaxed" placeholder="Sign-off block (editable)" readonly></textarea>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // Initialize Icons
+        lucide.createIcons();
+
+        // Configure PDF.js worker
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+        // State
+        const filesData = {
+            statements: [],
+            invoices: [],
+            otherDocs: []
+        };
+        const apiKey = ""; 
+
+        // --- UI Interactions ---
+
+        function toggleHoldInput() {
+            const checkbox = document.getElementById('holdCheckbox');
+            const container = document.getElementById('holdInputContainer');
+            if (checkbox.checked) {
+                container.classList.remove('hidden');
+            } else {
+                container.classList.add('hidden');
+                document.getElementById('holdCount').value = '';
+            }
+        }
+
+        function toggleMiscDocInput() {
+            const checkbox = document.getElementById('miscDocsChk');
+            const container = document.getElementById('miscDocInputContainer');
+            if (checkbox.checked) {
+                container.classList.remove('hidden');
+            } else {
+                container.classList.add('hidden');
+                document.getElementById('miscDocInput').value = '';
+            }
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault();
+            e.currentTarget.classList.add('drag-active');
+        }
+
+        function handleDragLeave(e) {
+            e.preventDefault();
+            e.currentTarget.classList.remove('drag-active');
+        }
+
+        function handleDrop(e, type) {
+            e.preventDefault();
+            e.currentTarget.classList.remove('drag-active');
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                processFiles(e.dataTransfer.files, type);
+            }
+        }
+
+        function handleFileSelect(e, type) {
+            if (e.target.files && e.target.files.length > 0) {
+                processFiles(e.target.files, type);
+            }
+            e.target.value = ''; // Reset input so same file can be selected again if removed
+        }
+
+        function processFiles(newFiles, type) {
+            const allowedTypes = [
+                'application/pdf', 
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // docx
+                'application/msword', // doc
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // xlsx
+                'application/vnd.ms-excel', // xls
+                'image/jpeg', 
+                'image/jpg'
+            ];
+
+            Array.from(newFiles).forEach(file => {
+                // Check extension as fallback if mime type is empty
+                const ext = file.name.split('.').pop().toLowerCase();
+                const validExts = ['pdf', 'docx', 'doc', 'xlsx', 'xls', 'jpg', 'jpeg'];
+                
+                if (allowedTypes.includes(file.type) || validExts.includes(ext)) {
+                    // Avoid duplicates based on name and size
+                    const isDuplicate = filesData[type].some(f => f.file.name === file.name && f.file.size === file.size);
+                    if (!isDuplicate) {
+                        filesData[type].push({ file: file, id: Math.random().toString(36).substr(2, 9) });
+                    }
+                } else {
+                    alert(`File type not supported: ${file.name}. Please upload PDF, Word, Excel, or JPG.`);
+                }
+            });
+            renderFileList(type);
+        }
+
+        function removeFile(id, type) {
+            filesData[type] = filesData[type].filter(f => f.id !== id);
+            renderFileList(type);
+        }
+
+        function renderFileList(type) {
+            const container = document.getElementById(`file-list-${type}`);
+            container.innerHTML = '';
+            filesData[type].forEach(f => {
+                const el = document.createElement('div');
+                el.className = 'file-item flex justify-between items-center bg-gray-50 border border-gray-200 px-3 py-2 rounded text-sm';
+                
+                // Icon based on type
+                let iconStr = 'file';
+                const ext = f.file.name.split('.').pop().toLowerCase();
+                if (['pdf'].includes(ext)) iconStr = 'file-text';
+                if (['xlsx', 'xls'].includes(ext)) iconStr = 'file-spreadsheet';
+                if (['docx', 'doc'].includes(ext)) iconStr = 'file-type-2';
+                if (['jpg', 'jpeg'].includes(ext)) iconStr = 'image';
+
+                el.innerHTML = `
+                    <div class="flex items-center gap-2 overflow-hidden">
+                        <i data-lucide="${iconStr}" class="w-4 h-4 text-blue-500 shrink-0"></i>
+                        <span class="truncate text-gray-700">${f.file.name}</span>
+                        <span class="text-xs text-gray-400 shrink-0">(${(f.file.size / 1024).toFixed(1)} KB)</span>
+                    </div>
+                    <button onclick="removeFile('${f.id}', '${type}')" class="text-gray-400 hover:text-red-500 ml-2">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                `;
+                container.appendChild(el);
+            });
+            lucide.createIcons();
+        }
+
+        function clearAll() {
+            filesData.statements = [];
+            filesData.invoices = [];
+            filesData.otherDocs = [];
+            renderFileList('statements');
+            renderFileList('invoices');
+            renderFileList('otherDocs');
+            
+            document.getElementById('toneSelect').selectedIndex = 0;
+            document.getElementById('listInvoicesCheckbox').checked = true; // Reset to default
+            document.getElementById('holdCheckbox').checked = false;
+            document.getElementById('customInstructions').value = '';
+            
+            document.querySelectorAll('.other-doc-chk').forEach(chk => chk.checked = false);
+
+            toggleHoldInput();
+            toggleMiscDocInput();
+            
+            document.getElementById('subjectInput').value = '';
+            document.getElementById('bodyInput').value = '';
+            document.getElementById('signatureInput').value = '';
+            
+            // Re-lock textareas until generation
+            document.getElementById('subjectInput').readOnly = true;
+            document.getElementById('bodyInput').readOnly = true;
+            document.getElementById('signatureInput').readOnly = true;
+
+            setStatus('');
+        }
+
+        // --- File Extraction Logic ---
+
+        async function extractTextFromFile(fileItem) {
+            const file = fileItem.file;
+            const ext = file.name.split('.').pop().toLowerCase();
+            
+            try {
+                if (ext === 'pdf') {
+                    return await extractPdfText(file);
+                } else if (ext === 'xlsx' || ext === 'xls') {
+                    return await extractExcelText(file);
+                } else if (ext === 'docx' || ext === 'doc') {
+                    return await extractWordText(file);
+                } else if (ext === 'jpg' || ext === 'jpeg') {
+                    // Return special object indicating it's an image for Gemini
+                    const base64 = await fileToBase64(file);
+                    return { isImage: true, mimeType: file.type || 'image/jpeg', data: base64.split(',')[1] };
+                }
+            } catch (error) {
+                console.error(`Error parsing ${file.name}:`, error);
+                return `[Error extracting text from ${file.name}]`;
+            }
+            return `[Unsupported file type: ${file.name}]`;
+        }
+
+        function fileToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = error => reject(error);
+            });
+        }
+
+        async function extractPdfText(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            let fullText = `--- Data from ${file.name} ---\n`;
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const textContent = await page.getTextContent();
+                const pageText = textContent.items.map(item => item.str).join(' ');
+                fullText += pageText + "\n";
+            }
+            return fullText;
+        }
+
+        async function extractExcelText(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+            let fullText = `--- Data from ${file.name} ---\n`;
+            workbook.SheetNames.forEach(sheetName => {
+                const sheet = workbook.Sheets[sheetName];
+                const csv = XLSX.utils.sheet_to_csv(sheet);
+                fullText += `Sheet: ${sheetName}\n${csv}\n`;
+            });
+            return fullText;
+        }
+
+        async function extractWordText(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const result = await mammoth.extractRawText({ arrayBuffer: arrayBuffer });
+            return `--- Data from ${file.name} ---\n` + result.value;
+        }
+
+        // --- Generation & API Logic ---
+
+        function setStatus(msg, isError = false) {
+            const el = document.getElementById('statusMessage');
+            el.textContent = msg;
+            el.className = `text-sm text-center font-medium h-5 ${isError ? 'text-red-600' : 'text-blue-600'}`;
+        }
+
+        function setButtonLoading(isLoading) {
+            const btn = document.getElementById('generateBtn');
+            if (isLoading) {
+                btn.disabled = true;
+                btn.innerHTML = `<i data-lucide="loader-2" class="w-5 h-5 animate-spin"></i> <span>Analyzing Documents...</span>`;
+            } else {
+                btn.disabled = false;
+                btn.innerHTML = `<i data-lucide="sparkles" class="w-5 h-5"></i> <span>Generate Email Draft</span>`;
+            }
+            lucide.createIcons();
+        }
+
+        async function generateEmail() {
+            if (filesData.statements.length === 0 && filesData.invoices.length === 0 && filesData.otherDocs.length === 0) {
+                setStatus("Please upload at least one document to generate an email.", true);
+                return;
+            }
+
+            setButtonLoading(true);
+            setStatus("Extracting data from files...");
+
+            try {
+                // 1. Extract Data
+                const allParts = [];
+                let textContext = "Context Documents Extracted Text:\n\n";
+                let hasImages = false;
+
+                const processList = async (list, label) => {
+                    for (const item of list) {
+                        const extracted = await extractTextFromFile(item);
+                        if (typeof extracted === 'object' && extracted.isImage) {
+                            allParts.push({ inlineData: { mimeType: extracted.mimeType, data: extracted.data } });
+                            textContext += `\n[Image provided for ${label}: ${item.file.name}]\n`;
+                            hasImages = true;
+                        } else {
+                            textContext += `\n--- ${label}: ${item.file.name} ---\n${extracted}\n`;
+                        }
+                    }
+                };
+
+                await processList(filesData.statements, "ACCOUNT STATEMENT");
+                await processList(filesData.invoices, "OPEN OR PAST DUE INVOICE (Needs Payment)");
+                await processList(filesData.otherDocs, "SUPPLEMENTAL DOCUMENT");
+
+                // 2. Build Prompt
+                const tone = document.getElementById('toneSelect').value;
+                const isHold = document.getElementById('holdCheckbox').checked;
+                const holdCount = document.getElementById('holdCount').value;
+                const listInvoices = document.getElementById('listInvoicesCheckbox').checked;
+                const customInstructions = document.getElementById('customInstructions').value.trim();
+                
+                // Get checked other document types
+                const checkedOtherDocsElements = Array.from(document.querySelectorAll('.other-doc-chk:checked'));
+                const checkedOtherDocs = checkedOtherDocsElements.map(chk => {
+                    if (chk.value === "Misc. Docs") {
+                        const spec = document.getElementById('miscDocInput').value.trim();
+                        return spec ? `Misc. Docs (${spec})` : "Misc. Docs";
+                    }
+                    return chk.value;
+                });
+                
+                let otherDocsContext = "";
+                if (checkedOtherDocs.length > 0) {
+                    let paidInstruction = checkedOtherDocs.includes("Invoices Paid in Full") 
+                        ? " CRITICAL: The supplemental documents include 'Invoices Paid in Full'. Do NOT treat any invoices labeled as 'SUPPLEMENTAL DOCUMENT' as open or past due. Acknowledge them as already paid." 
+                        : "";
+                    otherDocsContext = `ADDITIONAL DOCUMENTATION INCLUDED: The user has attached 'SUPPLEMENTAL DOCUMENTS' related to: ${checkedOtherDocs.join(', ')}.${paidInstruction} Seamlessly reference these attached supplemental documents in the email body where appropriate.`;
+                }
+                
+                let holdInstructionText = "";
+                if (isHold) {
+                    holdInstructionText = `\nOrder Hold Status: IMPORTANT: There ${holdCount == 1 ? 'is' : 'are'} ${holdCount || 'some'} new order(s) currently ON HOLD pending payment. You MUST clearly mention this hold status and the number of orders in the email to create urgency.`;
+                }
+
+                let invoiceInstruction = "";
+                if (listInvoices) {
+                    invoiceInstruction = "2. You MUST include a specific list of the outstanding invoices if present in the context. List them on separate lines using a hyphen (-) as a simple bullet point. DO NOT put all invoices into one giant paragraph.";
+                } else {
+                    invoiceInstruction = "2. DO NOT list individual invoices line-by-line. Instead, just state the total past due or open balance owed, and refer them to the provided statements or attachments.";
+                }
+
+                let customInstructionText = "";
+                if (customInstructions) {
+                    customInstructionText = `\nCUSTOM INSTRUCTIONS FOR THE AI TO FOLLOW:\nInterpret the following directions and generate natural, professional phrasing in the email body to fulfill them. DO NOT just copy and paste this literal text:\n"${customInstructions}"`;
+                }
+
+                const systemInstruction = `You are a professional Accounts Receivable specialist. Your task is to draft an email based on the provided documents and context. This could be regarding past due balances, open balances, or providing requested documentation/communications (like Payment Receipts, Proof of Delivery, or Payment History) depending on what the user has provided.
+Rules:
+1. STRUCTURE IS CRITICAL. You MUST use paragraph breaks using the newline character (\\n\\n) to space out the greeting, opening paragraph, middle details, and closing. 
+${invoiceInstruction}
+3. DO NOT use markdown formatting like asterisks (**) or hashes (#). Output pure, clean plain text formatted with standard line spacing.
+4. Extract relevant details (Total amount due, invoice numbers, dates, payment amounts, tracking info, or other requested info) from the provided document context.
+5. Adhere strictly to the requested tone.
+6. ONLY mention orders being on hold if explicitly instructed to do so in the prompt. Do NOT mention holds otherwise.
+7. If custom instructions are provided, interpret them as a directive. Write professional sentences that achieve the user's goal. Never just repeat the user's raw instruction text.
+8. ${otherDocsContext ? 'Acknowledge the specific additional documentation attached or provided as indicated.' : 'Focus primarily on the statement/invoices if no other instructions are given.'}
+9. The output must be structured JSON.`;
+
+                const promptText = `Please draft an email based on the following context.
+Requested Tone: ${tone}${holdInstructionText}
+Include Invoice List: ${listInvoices ? 'Yes' : 'No'}
+${otherDocsContext}
+${customInstructionText}
+
+${textContext}
+
+Analyze the extracted text and images to determine the amounts owed, account status, or requested documentation details, then write the email. Remember: Add proper paragraph spacing (\\n\\n).`;
+
+                allParts.unshift({ text: promptText });
+
+                // 3. Call API
+                setStatus("Generating AI draft...");
+                const responseData = await fetchGeminiAPI(allParts, systemInstruction);
+
+                // 4. Update UI
+                if (responseData && responseData.subject && responseData.body) {
+                    const subjectInput = document.getElementById('subjectInput');
+                    const bodyInput = document.getElementById('bodyInput');
+                    const signatureInput = document.getElementById('signatureInput');
+
+                    subjectInput.value = responseData.subject;
+                    // Clean any stray asterisks just in case the AI hallucinates them despite instructions
+                    bodyInput.value = responseData.body.replace(/\*/g, '');
+                    signatureInput.value = (responseData.signature || "Sincerely,\n[Your Name]\n[Your Title]").replace(/\*/g, '');
+
+                    // Make editable
+                    subjectInput.readOnly = false;
+                    bodyInput.readOnly = false;
+                    signatureInput.readOnly = false;
+                    
+                    // Adjust styles to indicate editability
+                    [subjectInput, bodyInput, signatureInput].forEach(el => {
+                        el.classList.remove('bg-transparent');
+                        el.classList.add('bg-white', 'focus:ring-2', 'focus:ring-blue-100', 'rounded', 'px-2', '-mx-2', 'transition-all');
+                    });
+
+                    setStatus("Draft generated successfully!");
+                } else {
+                    throw new Error("Invalid response format from AI.");
+                }
+
+            } catch (error) {
+                console.error(error);
+                setStatus("An error occurred during generation. Please try again.", true);
+            } finally {
+                setButtonLoading(false);
+            }
+        }
+
+        async function fetchGeminiAPI(parts, systemInstruction) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            
+            const payload = {
+                contents: [{ role: "user", parts: parts }],
+                systemInstruction: { parts: [{ text: systemInstruction }] },
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            subject: { type: "STRING", description: "The email subject line" },
+                            body: { type: "STRING", description: "The main body of the email, ending before the sign-off block. Ensure proper paragraph spacing (\\n\\n). NO MARKDOWN." },
+                            signature: { type: "STRING", description: "The sign-off block, e.g., 'Best regards,\n[Your Name]'" }
+                        },
+                        required: ["subject", "body"]
+                    }
+                }
+            };
+
+            const delays = [1000, 2000, 4000, 8000, 16000];
+            
+            for (let i = 0; i < delays.length + 1; i++) {
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+
+                    const result = await response.json();
+                    const textContent = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                    
+                    if (textContent) {
+                        return JSON.parse(textContent);
+                    } else {
+                        throw new Error("No text content in response.");
+                    }
+                } catch (error) {
+                    if (i < delays.length) {
+                        await new Promise(resolve => setTimeout(resolve, delays[i]));
+                    } else {
+                        throw new Error("API request failed after retries: " + error.message);
+                    }
+                }
+            }
+        }
+
+        // --- Copy Logic ---
+        function copyContent(type, btnId) {
+            let textToCopy = "";
+            const subject = document.getElementById('subjectInput').value;
+            const body = document.getElementById('bodyInput').value;
+            const signature = document.getElementById('signatureInput').value;
+
+            if (!body && !subject) return; // Nothing to copy
+
+            if (type === 'subjectInput') {
+                textToCopy = subject;
+            } else if (type === 'bodyOnly') {
+                textToCopy = body;
+            } else if (type === 'full') {
+                textToCopy = body;
+                if (signature) {
+                    textToCopy += "\n\n" + signature;
+                }
+            }
+
+            // Fallback copy method required for iframe environments
+            const textArea = document.createElement("textarea");
+            textArea.value = textToCopy;
+            // Prevent scrolling to bottom of page in MS Edge.
+            textArea.style.top = "0";
+            textArea.style.left = "0";
+            textArea.style.position = "fixed";
+            document.body.appendChild(textArea);
+            textArea.focus();
+            textArea.select();
+
+            try {
+                document.execCommand('copy');
+                
+                // Visual feedback
+                const btn = document.getElementById(btnId);
+                const originalHtml = btn.innerHTML;
+                btn.innerHTML = `<i data-lucide="check" class="w-3 h-3"></i> Copied!`;
+                btn.classList.add('text-green-600');
+                if(btnId !== 'subjectCopyBtn') btn.classList.add('bg-green-50', 'border-green-200');
+                lucide.createIcons();
+                
+                setTimeout(() => {
+                    btn.innerHTML = originalHtml;
+                    btn.classList.remove('text-green-600', 'bg-green-50', 'border-green-200');
+                    lucide.createIcons();
+                }, 2000);
+            } catch (err) {
+                console.error('Unable to copy', err);
+                alert("Copy failed. Please select the text and copy manually.");
+            }
+            document.body.removeChild(textArea);
+        }
+
+    </script>
+</body>
+</html>
